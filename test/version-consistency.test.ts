@@ -21,11 +21,20 @@ test("version surfaces agree — no drift across VERSION/package.json/FORGE_VERS
   const versionFile = (await readFile(join(ROOT, "VERSION"), "utf8")).trim();
   const pkg = JSON.parse(await readFile(join(ROOT, "package.json"), "utf8")) as {
     version: string;
+    license: string;
   };
   const site = JSON.parse(await readFile(join(ROOT, "web", "site.json"), "utf8")) as {
     meta?: { content_version?: string };
   };
   const changelog = await readFile(join(ROOT, "CHANGELOG.md"), "utf8");
+  // v0.8.0 fix-lockfile-version-and-license-drift: the lockfile's own root entry
+  // sat at "0.1.0"/"MIT" from the first release while the manifest was already at
+  // 0.7.0/Apache-2.0 — npm never repairs that on install, so it must be asserted.
+  const lock = JSON.parse(await readFile(join(ROOT, "package-lock.json"), "utf8")) as {
+    version: string;
+    packages?: Record<string, { version?: string; license?: string }>;
+  };
+  const lockRoot = lock.packages?.[""] ?? {};
 
   assert.equal(versionFile, pkg.version, "VERSION file == package.json version");
   assert.equal(FORGE_VERSION, pkg.version, "FORGE_VERSION == package.json version");
@@ -33,6 +42,21 @@ test("version surfaces agree — no drift across VERSION/package.json/FORGE_VERS
     site.meta?.content_version,
     "v" + pkg.version,
     "web/site.json meta.content_version == v<package version>",
+  );
+  assert.equal(
+    lock.version,
+    pkg.version,
+    "package-lock.json root version == package.json version",
+  );
+  assert.equal(
+    lockRoot.version,
+    pkg.version,
+    'package-lock.json packages[""].version == package.json version',
+  );
+  assert.equal(
+    lockRoot.license,
+    pkg.license,
+    'package-lock.json packages[""].license == package.json license',
   );
   assert.ok(
     new RegExp(`^## \\[${pkg.version}\\]`, "m").test(changelog),

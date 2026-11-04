@@ -4,6 +4,18 @@ All notable changes to capforge are documented here. The format is based on
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.8.0] - 2026-11-05
+
+### Fixed
+- **`capforge init` no longer resets an existing `config.json`** — `cmdInit` (`src/index.ts`) wrote the default config unconditionally, so re-running the onboarding command silently replaced the user's `provider`/`model` with `auto`/`null`. The keypair and skill store were preserved, which made the command look idempotent while it destroyed the only configuration surface the product has (there is no `capforge config` command; a hand-edited `config.json` is a supported input). The default is now written only on first init, `init` reports the provider/model actually in effect, and a re-run leaves an existing config byte-identical. (`src/observe/intake.ts`, `src/index.ts`, `test/cli-init.test.ts`)
+- **`capforge ui` port handling** — three defects in one place: `--port 0` bound an ephemeral port but printed and opened the unusable `http://127.0.0.1:0/` URL; a second instance on a busy port died with a raw `Unhandled 'error' event` / `listen EADDRINUSE` stack trace; and a non-numeric `--port` reached `@hono/node-server`, which rejected it with its own internal message and exit `1`. `--port` is now validated at the CLI boundary (integer `0`–`65535`, otherwise exit `2` with a usage diagnostic), `startServer` awaits the bind and rejects with the listen error, the opener URL is built from the port the OS actually bound, and `cmdUi` reports `EADDRINUSE` as a one-line diagnostic instead of an unhandled stack. (`src/index.ts`, `src/server.ts`, `test/cli-args.test.ts`, `test/server.test.ts`)
+- **Every `/api/*` failure now answers JSON** — an invalid `provider` stored in a hand-edited `config.json` makes `resolveProvider` throw (the v0.7.0 guard), but `createApp` had no `onError` handler, so `POST /api/forge` returned Hono's default `500` with `content-type: text/plain` and the body `Internal Server Error`. The forge UI parses every response with `await r.json()`, so it showed a JSON `SyntaxError` instead of the provider diagnostic. An app-level error handler now answers `{ "error": "<message>" }` with a JSON content type. (`src/server.ts`, `test/server.test.ts`)
+
+### Changed
+- Bumped the forge protocol version (`FORGE_VERSION`) stamped into every `ForgeRecord.provenance` to `0.8.0`.
+- Package version `0.7.0` → `0.8.0`.
+- **`package-lock.json` resynced** — its root entry was still frozen at `"version": "0.1.0"` and `"license": "MIT"` from the first release, contradicting `package.json` (`0.7.0`, `Apache-2.0`) and `LICENSE`. The lockfile is regenerated and `test/version-consistency.test.ts` now asserts the lockfile's root version and license agree with the manifest, so a future bump cannot leave them behind again.
+
 ## [0.7.0] - 2026-09-28
 
 ### Fixed

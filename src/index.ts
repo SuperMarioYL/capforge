@@ -5,10 +5,10 @@ import {
   capforgeHome,
   claudeSkillsDir,
   configPath,
+  ensureConfig,
   intakeTask,
   keysDir,
   loadConfig,
-  saveConfig,
   skillsDir,
   validSkillId,
 } from "./observe/intake.js";
@@ -32,7 +32,7 @@ import { startServer } from "./server.js";
  * is smaller and more transparent than pulling in a parser.
  */
 
-const VERSION = "0.7.0";
+const VERSION = "0.8.0";
 
 function usage(): string {
   return [
@@ -92,14 +92,23 @@ async function cmdInit(): Promise<number> {
   await mkdir(keysDir(home), { recursive: true });
   await mkdir(skillsDir(home), { recursive: true });
   const kp = await loadOrCreateKeypair(keysDir(home));
-  await saveConfig({ provider: "auto", model: null }, home);
+  // v0.8.0 (fix-init-clobbers-existing-config): write the default config only on
+  // first init. Re-running init used to reset provider/model to auto/null, which
+  // silently discarded the user's only way to pin a synthesizer (config.json).
+  const cfg = await ensureConfig(home);
   console.log("capforge initialized at " + home);
   console.log("  ed25519 pubkey: " + kp.pubkey.slice(0, 16) + "…");
   console.log("  skills store:   " + skillsDir(home));
   console.log("  config:         " + configPath(home));
-  console.log(
-    "  provider: auto — set ANTHROPIC_API_KEY or OPENAI_API_KEY to forge with an LLM",
-  );
+  if (cfg.provider === "auto") {
+    console.log(
+      "  provider: auto — set ANTHROPIC_API_KEY or OPENAI_API_KEY to forge with an LLM",
+    );
+  } else {
+    console.log(
+      "  provider: " + cfg.provider + (cfg.model ? "  model: " + cfg.model : ""),
+    );
+  }
   return 0;
 }
 
@@ -260,8 +269,27 @@ async function cmdPromote(args: string[]): Promise<number> {
 async function cmdUi(args: string[]): Promise<number> {
   let port = 7777;
   for (let i = 0; i < args.length; i++) {
-    if ((args[i] === "--port" || args[i] === "-p") && args[i + 1]) {
-      port = parseInt(args[++i], 10);
+    const a = args[i];
+    if (a === "--port" || a === "-p") {
+      // v0.8.0 (fix-ui-port-handling): validate at the CLI boundary. parseInt
+      // used to accept "7777abc" and NaN flowed into @hono/node-server, which
+      // rejected it with its own internal message and exit 1.
+      const raw = args[++i];
+      const n = Number(raw);
+      if (
+        raw === undefined ||
+        raw.trim() === "" ||
+        !Number.isInteger(n) ||
+        n < 0 ||
+        n > 65535
+      ) {
+        console.error(
+          "ui: --port must be an integer between 0 and 65535, got: " +
+            JSON.stringify(raw ?? ""),
+        );
+        return 2;
+      }
+      port = n;
     }
   }
   // v0.4.0 (fix-ui-secret-leaked-in-opener-argv): startServer always
@@ -273,7 +301,22 @@ async function cmdUi(args: string[]): Promise<number> {
   // browser gets the secret via an HttpOnly cookie set on GET / (read by
   // requireSecret). The token-bearing URL is still printed to the user's own
   // terminal for non-browser use, but never as an opener argv.
-  const { secret, openerUrl } = await startServer({ port });
+  let secret: string;
+  let openerUrl: string;
+  try {
+    ({ secret, openerUrl } = await startServer({ port }));
+  } catch (e) {
+    // v0.8.0 (fix-ui-port-handling): a busy port used to surface as an
+    // unhandled 'error' event with a node stack trace. Report it as the CLI
+    // failure it is.
+    const code = (e as NodeJS.ErrnoException)?.code;
+    console.error(
+      code === "EADDRINUSE"
+        ? `ui: port ${port} is already in use — retry with --port <port>`
+        : "ui: " + (e instanceof Error ? e.message : String(e)),
+    );
+    return 1;
+  }
   console.log("capforge forge UI: " + openerUrl + "?capforge_token=" + secret);
   console.log("  promote target: " + claudeSkillsDir());
   console.log("  (Ctrl-C to stop; the browser gets the secret via an HttpOnly cookie)");

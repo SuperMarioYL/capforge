@@ -79,3 +79,32 @@ test("forge --provider anthropic is accepted (reaches the --task check, not over
     await rm(home, { recursive: true, force: true });
   }
 });
+
+// v0.8.0 fix-ui-port-handling: `ui --port abc` used to reach @hono/node-server,
+// which rejected NaN with its own internal message and exit 1. The CLI must
+// reject a non-integer/out-of-range port itself with a usage error (exit 2).
+test("ui --port <invalid> is rejected at the CLI boundary (exit 2, no server started)", async () => {
+  const home = await mkdtemp(join(tmpdir(), "capforge-cli-ui-port-"));
+  try {
+    for (const bad of ["abc", "99999", ""]) {
+      const r = await execa(
+        "node",
+        ["--import", "tsx", "src/index.ts", "ui", "--port", bad],
+        {
+          cwd: ROOT,
+          env: { ...process.env, CAPFORGE_HOME: home },
+          reject: false,
+          timeout: 30_000,
+        },
+      );
+      assert.equal(r.exitCode, 2, `--port ${JSON.stringify(bad)} must exit 2`);
+      assert.match(
+        (r.stderr || "") + (r.stdout || ""),
+        /--port must be an integer between 0 and 65535/,
+        `--port ${JSON.stringify(bad)} must print the CLI diagnostic`,
+      );
+    }
+  } finally {
+    await rm(home, { recursive: true, force: true });
+  }
+});

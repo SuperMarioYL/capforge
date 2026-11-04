@@ -85,6 +85,16 @@ export function createApp(opts: ServerOptions = {}) {
   const secret = opts.secret;
   const app = new Hono();
 
+  // The /api/* surface answers JSON, and the forge UI parses every response with
+  // `await r.json()`. Without this handler a thrown error becomes Hono's default
+  // text/plain "Internal Server Error" — e.g. resolveProvider rejecting a
+  // provider stored in a hand-edited config.json (v0.8.0
+  // fix-api-errors-return-json) — so the UI showed a JSON SyntaxError instead of
+  // the diagnostic.
+  app.onError((err, c) => {
+    return c.json({ error: err instanceof Error ? err.message : String(err) }, 500);
+  });
+
   // Origin guard: reject any request whose Host header is not a loopback host.
   app.use("*", async (c, next) => {
     if (!hostAllowed(c.req.header("host"))) {
@@ -135,7 +145,7 @@ export function createApp(opts: ServerOptions = {}) {
   });
 
   app.get("/api/health", (c) =>
-    c.json({ ok: true, home, version: process.env.npm_package_version ?? "0.7.0" }),
+    c.json({ ok: true, home, version: process.env.npm_package_version ?? "0.8.0" }),
   );
 
   app.get("/api/skills", async (c) => {
@@ -297,7 +307,30 @@ export async function startServer(opts: ServerOptions = {}): Promise<{
   const host = opts.host ?? "127.0.0.1";
   const secret = opts.secret ?? randomBytes(16).toString("hex");
   const server = serve({ fetch: createApp({ ...opts, secret }).fetch, port, hostname: host });
-  const open = openerUrl(host, port);
+  // v0.8.0 (fix-ui-port-handling): wait for the bind before reporting a URL.
+  // The banner used to be printed from `opts.port` before the listen was known
+  // to have succeeded, so a busy port produced a banner followed by an unhandled
+  // 'error' event, and `--port 0` advertised the unusable port :0.
+  await new Promise<void>((resolve, reject) => {
+    const onListening = () => {
+      server.off("error", onError);
+      resolve();
+    };
+    const onError = (err: Error) => {
+      server.off("listening", onListening);
+      reject(err);
+    };
+    if (server.listening) {
+      resolve();
+      return;
+    }
+    server.once("listening", onListening);
+    server.once("error", onError);
+  });
+  const address = server.address();
+  const boundPort =
+    typeof address === "object" && address !== null ? address.port : port;
+  const open = openerUrl(host, boundPort);
   // Print the secret-bearing URL to the user's own terminal (stderr) for
   // non-browser use (curl, etc.); the browser gets the secret via the HttpOnly
   // capforge_token cookie set on GET / instead of this URL in the opener argv.
@@ -306,7 +339,7 @@ export async function startServer(opts: ServerOptions = {}): Promise<{
     `  (Host must be ${host}; browser uses the HttpOnly capforge_token cookie; CLI/curl uses ?capforge_token= or x-capforge-secret)`,
   );
   return {
-    port,
+    port: boundPort,
     secret,
     openerUrl: open,
     close: () =>

@@ -87,6 +87,29 @@ export async function saveConfig(
   await writeFile(configPath(home), JSON.stringify(cfg, null, 2) + "\n", "utf8");
 }
 
+/**
+ * First-run config: write the default only when no config.json exists yet, and
+ * always return the effective config.
+ *
+ * v0.8.0 (fix-init-clobbers-existing-config): `capforge init` is an onboarding
+ * command users re-run; it must not reset provider/model, which config.json is
+ * the only place to set. A file that exists but is unreadable for another
+ * reason is left untouched (loadConfig then falls back to the default).
+ */
+export async function ensureConfig(
+  home = capforgeHome(),
+): Promise<CapforgeConfig> {
+  try {
+    await readFile(configPath(home), "utf8");
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code === "ENOENT") {
+      await saveConfig(DEFAULT_CONFIG, home);
+      return DEFAULT_CONFIG;
+    }
+  }
+  return loadConfig(home);
+}
+
 /** Read a TaskContext from a file path, a JSON string, or "-" for stdin. */
 export async function intakeTask(source: string): Promise<TaskContext> {
   let raw: string;

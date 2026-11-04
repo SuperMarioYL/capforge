@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { mkdir, writeFile, stat } from "node:fs/promises";
 import { join, relative } from "node:path";
-import { createApp, openerUrl } from "../src/server.js";
+import { createApp, openerUrl, startServer } from "../src/server.js";
 import { forge } from "../src/forge/provenance.js";
 import { loadOrCreateKeypair } from "../src/forge/sign.js";
 import { keysDir, skillDir } from "../src/observe/intake.js";
@@ -431,6 +431,69 @@ test("ui cookie: requireSecret rejects a wrong capforge_token cookie with 403", 
       body: JSON.stringify({ task: slugifyTask, mock: true }),
     });
     assert.equal(res.status, 403);
+  } finally {
+    await cleanup(home);
+  }
+});
+
+// v0.8.0 fix-ui-port-handling: startServer reported opts.port instead of the
+// port the OS bound, so `capforge ui --port 0` advertised the unusable :0 URL,
+// and a busy port surfaced as an unhandled 'error' event. It now waits for the
+// bind, rejects with the listen error, and reports the bound port.
+test("startServer --port 0 reports the bound port in the opener URL", async () => {
+  const home = await mkHome();
+  const s = await startServer({ home, port: 0 });
+  try {
+    assert.ok(s.port > 0, "the OS-assigned port must be reported, not 0");
+    assert.equal(s.openerUrl, `http://127.0.0.1:${s.port}/`);
+    const res = await fetch(`${s.openerUrl}api/health`, {
+      headers: { host: "127.0.0.1" },
+    });
+    assert.equal(res.status, 200);
+  } finally {
+    await s.close();
+    await cleanup(home);
+  }
+});
+
+test("startServer rejects (no unhandled error event) when the port is already in use", async () => {
+  const home = await mkHome();
+  const first = await startServer({ home, port: 0 });
+  try {
+    await assert.rejects(
+      () => startServer({ home, port: first.port }),
+      (err: NodeJS.ErrnoException) => err.code === "EADDRINUSE",
+      "a busy port must reject with EADDRINUSE for cmdUi to report",
+    );
+  } finally {
+    await first.close();
+    await cleanup(home);
+  }
+});
+
+// v0.8.0 fix-api-errors-return-json: resolveProvider throws on a provider stored
+// in a hand-edited config.json (the v0.7.0 hand-edited-config guard), and without
+// an app.onError that throw became Hono's text/plain "Internal Server Error" —
+// which the forge UI's `await r.json()` cannot parse. The /api/* surface must
+// answer JSON with the real diagnostic.
+test("POST /api/forge with an invalid provider in config.json returns a JSON 500 with the diagnostic", async () => {
+  const home = await mkHome();
+  try {
+    await writeFile(
+      join(home, "config.json"),
+      JSON.stringify({ provider: "gemini", model: null }),
+      "utf8",
+    );
+    const res = await req(home, "POST", "/api/forge", { task: slugifyTask, mock: true });
+    assert.equal(res.status, 500);
+    assert.match(
+      res.headers.get("content-type") ?? "",
+      /application\/json/,
+      "the API must answer JSON, not Hono's text/plain default",
+    );
+    // r.json() must succeed — this is the exact call the forge UI makes.
+    const j: any = await res.json();
+    assert.match(j.error, /must be 'anthropic' or 'openai'/);
   } finally {
     await cleanup(home);
   }
