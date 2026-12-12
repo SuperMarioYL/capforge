@@ -208,8 +208,8 @@
           "zh": "配置"
         },
         "body": {
-          "en": "CAPFORGE_HOME selects the store, keypair and config directory. CLAUDE_SKILLS_DIR selects the promotion target. provider/model configure online synthesis; ANTHROPIC_API_KEY or OPENAI_API_KEY is read only when using that provider. The demo uses a temporary store and cleans up its own files.",
-          "zh": "CAPFORGE_HOME 指定库、密钥和配置目录；CLAUDE_SKILLS_DIR 指定推广目标。provider/model 控制在线生成；使用相应提供方时读取 ANTHROPIC_API_KEY 或 OPENAI_API_KEY。示例使用临时库并清理自身文件。"
+          "en": "CAPFORGE_HOME selects the store, keypair and config directory. CLAUDE_SKILLS_DIR selects the promotion target. provider/model configure online synthesis; ANTHROPIC_API_KEY or OPENAI_API_KEY is read only when using that provider. A task is read from a file path, a JSON string, or `-` for stdin, and a leading UTF-8 BOM and surrounding whitespace are accepted on every input path, including config.json. An existing config.json that cannot be read or parsed is reported as `config.json is invalid: ...` instead of being replaced by the default. The demo uses a temporary store and cleans up its own files.",
+          "zh": "CAPFORGE_HOME 指定库、密钥和配置目录；CLAUDE_SKILLS_DIR 指定推广目标。provider/model 控制在线生成；使用相应提供方时读取 ANTHROPIC_API_KEY 或 OPENAI_API_KEY。任务可以从文件路径、JSON 字符串或 `-` 标准输入读取；每条输入路径（包括 config.json）都会忽略开头的 UTF-8 BOM 和首尾空白。已存在但无法读取或解析的 config.json 会报告 `config.json is invalid: ...`，不会被默认值静默替换。示例使用临时库并清理自身文件。"
         }
       },
       {
@@ -224,5 +224,19 @@
         "code": "node dist/index.js forge --task examples/task-slugify.json --mock\nnode dist/index.js list\nnode dist/index.js verify <id>\nnode dist/index.js promote <id>\nnode dist/index.js ui"
       }
     ]
-  }
+  },
+  "changelog": [
+    {
+      "version": "v0.9.0",
+      "date": "2026-12-12",
+      "en": "v0.9.0 hardens the local forge path. JSON inputs now normalize a leading UTF-8 BOM on file, stdin and inline paths, and an unreadable or malformed config.json fails closed with `config.json is invalid: ...` instead of falling back to the default. Provenance markers inside the signed record are escaped, so a marker-shaped task field can no longer truncate a signed skill; a failing re-forge keeps an existing signed SKILL.md byte-identical; and the Ed25519 secret is never rotated when only the public key is missing. Unknown CLI flags and invalid promote bodies are rejected before any work, and the forge UI surfaces a promote error instead of `refused: unknown`. The forge protocol version is 0.9.0.",
+      "zh": "v0.9.0 加固本地 forge 链路。文件、标准输入和内联 JSON 都会统一处理开头的 UTF-8 BOM；无法读取或解析的 config.json 会以 `config.json is invalid: ...` 失败，而不是回退到默认值。签名记录中的 provenance 标记会被转义，任务字段里出现标记形状的文本不再截断已签名 Skill；失败的重试 forge 会逐字节保留已有的签名 SKILL.md；仅公钥缺失时不会轮换 Ed25519 私钥。未知 CLI 参数和无效的 promote 请求体会在任何实际工作前被拒绝，forge UI 会显示 promote 错误而不是 `refused: unknown`。forge 协议版本为 0.9.0。"
+    },
+    {
+      "version": "v0.8.0",
+      "date": "2026-11-05",
+      "en": "v0.8.0 keeps an existing config.json on init, validates the ui port before binding, returns JSON for every /api/* error, and resyncs the lockfile version and license with the manifest.",
+      "zh": "v0.8.0 让 init 保留已有的 config.json，在绑定前校验 ui 端口，所有 /api/* 错误都以 JSON 返回，并让 lockfile 的版本与许可证与 manifest 同步。"
+    }
+  ]
 }
