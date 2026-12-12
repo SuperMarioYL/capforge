@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "source_revision": "05fdcaf01f8eb345a01419d13b88183e14ff7224",
+  "source_revision": "67de129c2081eff749eecaa63d3f02f619a26f46",
   "scope": "Deterministic mock synthesis of the shipped slugify task, real shell assertions and Ed25519 signature verification; no model API is called.",
   "steps": [
     {

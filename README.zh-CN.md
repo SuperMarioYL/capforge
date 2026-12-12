@@ -104,6 +104,8 @@ node dist/index.js ui
 
 CAPFORGE_HOME 指定库、密钥和配置目录；CLAUDE_SKILLS_DIR 指定推广目标。provider/model 控制在线生成；使用相应提供方时读取 ANTHROPIC_API_KEY 或 OPENAI_API_KEY。示例使用临时库并清理自身文件。
 
+任务可以从文件路径、JSON 字符串或 `-` 标准输入读取。每条输入路径（包括 `config.json`）都会忽略开头的 UTF-8 BOM 和首尾空白。已存在但无法读取或解析的 `config.json` 会报告 `config.json is invalid: ...`，不会被默认值静默替换。
+
 ## 集成与职责分工
 
 <picture>

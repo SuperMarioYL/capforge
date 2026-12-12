@@ -104,6 +104,8 @@ node dist/index.js ui
 
 CAPFORGE_HOME selects the store, keypair and config directory. CLAUDE_SKILLS_DIR selects the promotion target. provider/model configure online synthesis; ANTHROPIC_API_KEY or OPENAI_API_KEY is read only when using that provider. The demo uses a temporary store and cleans up its own files.
 
+A task is read from a file path, a JSON string, or `-` for stdin. A leading UTF-8 BOM and surrounding whitespace are accepted on every input path, including `config.json`. An existing `config.json` that cannot be read or parsed is reported as `config.json is invalid: ...` rather than silently replaced by the default.
+
 ## Integrations and responsibilities
 
 <picture>
