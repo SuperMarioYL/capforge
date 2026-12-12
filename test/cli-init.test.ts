@@ -64,6 +64,32 @@ test("init writes the default config when none exists", async () => {
   }
 });
 
+// v0.9.0 fix-bom-normalization-json-inputs: readFile keeps a leading U+FEFF,
+// which JSON.parse rejects, so a BOM-prefixed config.json used to be ignored
+// and init reported the default. The pin must be read on the CLI path.
+test("init reads a BOM-prefixed config.json and reports its provider/model", async () => {
+  const home = await mkdtemp(join(tmpdir(), "capforge-cli-bomcfg-"));
+  try {
+    const text = "\uFEFF" + JSON.stringify({ provider: "openai", model: "gpt-4o" }) + "\n";
+    await writeFile(join(home, "config.json"), text, "utf8");
+
+    const r = await runInit(home);
+    assert.equal(r.exitCode, 0, r.stderr);
+    assert.match(
+      (r.stdout || "") + (r.stderr || ""),
+      /provider: openai\s+model: gpt-4o/,
+      "init must report the provider/model stored in a BOM-prefixed config",
+    );
+    assert.equal(
+      await readFile(join(home, "config.json"), "utf8"),
+      text,
+      "init must not rewrite a readable existing config",
+    );
+  } finally {
+    await rm(home, { recursive: true, force: true });
+  }
+});
+
 // v0.9.0 fix-config-load-fails-closed-on-unreadable-file: a malformed
 // config.json used to be silently discarded, so `capforge forge` exited 0 with
 // a mock-forged, signed skill and no diagnostic. It must now fail with the
