@@ -145,7 +145,7 @@ export function createApp(opts: ServerOptions = {}) {
   });
 
   app.get("/api/health", (c) =>
-    c.json({ ok: true, home, version: process.env.npm_package_version ?? "0.8.0" }),
+    c.json({ ok: true, home, version: process.env.npm_package_version ?? "0.9.0" }),
   );
 
   app.get("/api/skills", async (c) => {

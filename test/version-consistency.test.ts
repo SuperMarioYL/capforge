@@ -58,9 +58,14 @@ test("version surfaces agree — no drift across VERSION/package.json/FORGE_VERS
     pkg.license,
     'package-lock.json packages[""].license == package.json license',
   );
-  assert.ok(
-    new RegExp(`^## \\[${pkg.version}\\]`, "m").test(changelog),
-    "CHANGELOG has a top entry for the current version",
+  // The latest changelog entry must be the version being released, not merely
+  // present somewhere in the file: an out-of-order entry (a bump appended below
+  // an older heading) would otherwise still satisfy a `-m` regex search.
+  const latestChangelogEntry = changelog.match(/^## \[([^\]]+)\]/m)?.[1];
+  assert.equal(
+    latestChangelogEntry,
+    pkg.version,
+    "CHANGELOG latest entry == package.json version",
   );
 
   // CLI --version surface (spawned — the real user path; src/index.ts VERSION).

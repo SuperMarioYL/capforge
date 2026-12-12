@@ -32,7 +32,7 @@ import { startServer } from "./server.js";
  * is smaller and more transparent than pulling in a parser.
  */
 
-const VERSION = "0.8.0";
+const VERSION = "0.9.0";
 
 function usage(): string {
   return [
