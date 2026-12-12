@@ -110,3 +110,17 @@ test("resolveProvider (fix-forge-provider-http-boundary): an invalid forced prov
     /must be 'anthropic' or 'openai'/,
   );
 });
+
+// v0.9.0 (fix-config-load-fails-closed-on-unreadable-file): the amendment makes
+// loadConfig reject a malformed config.json instead of silently returning
+// auto/mock, and explicitly requires resolveProvider's forced-provider
+// rejection to stay intact. Lock the synthesis entry point: an invalid forced
+// provider throws before the mock branch, so the caller sees the diagnostic
+// rather than a silent offline forge.
+test("synthesize (v0.9.0 config invariant): an invalid forced provider throws before the mock path", async () => {
+  const { synthesize } = await import("../src/forge/synthesize.js");
+  await assert.rejects(
+    synthesize(slugifyTask, { provider: "gemini" as any, model: null }, { mock: true }),
+    /must be 'anthropic' or 'openai'/,
+  );
+});

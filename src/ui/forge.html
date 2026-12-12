@@ -304,15 +304,29 @@
         if (pb) pb.addEventListener("click", () => promoteSkill(id));
       }
 
+      // v0.9.0 (fix-promote-api-rejects-invalid-body): the amendment makes the
+      // promote endpoint reject an unparseable body or an invalid targetDir
+      // with 400 { error: "..." } before any write. The handler only read
+      // promoted/reason, so that diagnostic surfaced as "refused: unknown".
+      // Show the error message, and keep reason for the domain-level refusals
+      // (unsigned / tampered / not installed).
+      function apiMessage(j) {
+        if (j && typeof j === "object") {
+          if (typeof j.error === "string" && j.error) return j.error;
+          if (typeof j.reason === "string" && j.reason) return j.reason;
+        }
+        return "unknown";
+      }
+
       async function promoteSkill(id) {
         const r = await fetch(`/api/skills/${encodeURIComponent(id)}/promote`, {
           method: "POST",
           headers: jsonHeaders,
           body: "{}",
         });
-        const j = await r.json();
+        const j = await r.json().catch(() => ({}));
         if (j.promoted) alert(`promoted ${id} → ${j.target}`);
-        else alert(`refused: ${j.reason ?? "unknown"}`);
+        else alert(`refused: ${apiMessage(j)}`);
         refreshSkills();
       }
 

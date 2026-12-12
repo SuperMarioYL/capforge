@@ -6,6 +6,10 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [0.9.0] - 2026-12-12
 
+### Fixed
+- **The forge UI shows a promote response's `error` field** — the browser promote handler only read `promoted`/`reason`, so any `{ "error": "..." }` body surfaced as `refused: unknown`. It now shows the `error` message and keeps `reason` for the domain-level unsigned/tampered refusals, so a rejected promote is not silent. A regression test drives the shipped inline script in a Node `vm` against error, success and refusal responses. (`src/ui/forge.html`, `test/forge-ui.test.ts`)
+- **The forced-provider rejection is locked through `synthesize()`** — the v0.9.0 amendment requires `resolveProvider`'s existing rejection to stay intact; a regression test now asserts that an invalid forced provider throws before the mock branch instead of silently forging offline. (`test/synthesize.test.ts`)
+
 ### Changed
 - Bumped the forge protocol version (`FORGE_VERSION`) stamped into every `ForgeRecord.provenance` to `0.9.0`.
 - Package version `0.8.0` → `0.9.0`; `VERSION`, `src/index.ts`, `src/skill/schema.ts`, the `/api/health` fallback and `web/site.json` `meta.content_version` are in lockstep.
