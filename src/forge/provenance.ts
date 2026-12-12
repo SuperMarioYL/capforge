@@ -36,8 +36,6 @@ import { synthesize, type SynthesizeOptions } from "./synthesize.js";
 
 const PROV_OPEN = "<!-- capforge:provenance -->";
 const PROV_CLOSE = "<!-- /capforge:provenance -->";
-const PROV_RE =
-  /<!--\s*capforge:provenance\s*-->[\s\S]*?<!--\s*\/\s*capforge:provenance\s*-->/;
 const TEST_SIDECAR = "test-result.json";
 
 export interface ForgeOptions extends SynthesizeOptions {
@@ -82,28 +80,34 @@ export function embedProvenance(skillMd: string, record: ForgeRecord): string {
   // v0.9.0 (fix-provenance-delimiter-escaping): JSON.stringify does not escape
   // "<", so a record field containing the literal close marker (a task goal,
   // example input, expected assert, or synthesized body) used to close the
-  // block early; the non-greedy PROV_RE then truncated the JSON and a skill
-  // that had just been signed re-read as unsigned/INVALID. `\u003c` is valid
-  // JSON and parses back to "<", so escaping "<" keeps the round-trip lossless.
+  // block early; a skill that had just been signed re-read as unsigned/INVALID.
+  // `\u003c` is valid JSON and parses back to "<", so escaping "<" keeps the
+  // serialized record lossless and marker-free.
   const json = JSON.stringify(record, null, 2).replace(/</g, "\\u003c");
   return `${skillMd}\n\n${PROV_OPEN}\n${json}\n${PROV_CLOSE}\n`;
 }
 
 /**
- * The last complete provenance span in the text. The embedded block is
- * always appended last, so anchoring on the last marker pair keeps a
- * marker-shaped sequence inside the signed skill body from being mistaken for
- * the provenance record.
+ * Locate the trailing provenance block: the last open marker plus the close
+ * marker that follows it.
+ *
+ * embedProvenance always appends the block last and the serialized record is
+ * marker-free (it escapes "<"), so the last open marker in the text is the
+ * block's own open marker. Anchoring on that marker — instead of on the last
+ * regex-matched open/close pair — means a marker-shaped sequence in the signed
+ * skill body cannot start the match. In particular a lone open marker echoed
+ * into the body no longer swallows the record: splitProvenance finds the real
+ * block, or, when there is no close marker after the last open marker,
+ * reports no record at all.
  */
-function lastProvenanceSpan(text: string): string | null {
-  const re = new RegExp(PROV_RE.source, "g");
-  let last: string | null = null;
-  let m: RegExpExecArray | null;
-  while ((m = re.exec(text)) !== null) {
-    last = m[0];
-    if (m.index === re.lastIndex) re.lastIndex += 1;
-  }
-  return last;
+function lastProvenanceSpan(
+  text: string,
+): { start: number; end: number } | null {
+  const start = text.lastIndexOf(PROV_OPEN);
+  if (start === -1) return null;
+  const closeAt = text.lastIndexOf(PROV_CLOSE);
+  if (closeAt < start + PROV_OPEN.length) return null;
+  return { start, end: closeAt + PROV_CLOSE.length };
 }
 
 /** Split a SKILL.md into (skill text, provenance record | null). */
@@ -113,13 +117,11 @@ export function splitProvenance(text: string): {
 } {
   const span = lastProvenanceSpan(text);
   if (!span) return { skillMd: text.replace(/\s+$/, ""), record: null };
-  const inner = span
-    .replace(/^<!--\s*capforge:provenance\s*-->/, "")
-    .replace(/<!--\s*\/\s*capforge:provenance\s*-->$/, "")
+  const inner = text
+    .slice(span.start + PROV_OPEN.length, span.end - PROV_CLOSE.length)
     .trim();
   const record = ForgeRecordSchema.parse(JSON.parse(inner)) as ForgeRecord;
-  const at = text.lastIndexOf(span);
-  const skillMd = (text.slice(0, at) + text.slice(at + span.length)).replace(
+  const skillMd = (text.slice(0, span.start) + text.slice(span.end)).replace(
     /\s+$/,
     "",
   );

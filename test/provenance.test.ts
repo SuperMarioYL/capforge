@@ -195,6 +195,102 @@ test("fix-provenance-delimiter-escaping: a forged skill with marker text verifie
   }
 });
 
+// v0.9.0 fix-provenance-delimiter-escaping follow-up: escaping "<" keeps the
+// serialized record marker-free, but the same task text is also echoed into
+// the signed body. lastProvenanceSpan matched the last open/close regex pair,
+// so a lone open marker in the body started the match there and swallowed the
+// real record; forge reported the skill signed while it re-read as
+// unsigned/INVALID. The span now anchors on the block's own (last) open marker
+// and requires the close marker to follow it, so an unterminated open marker
+// cannot start or truncate the record.
+test("fix-provenance-delimiter-escaping: a lone open marker in the body cannot truncate the record", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "capforge-keys-lone-open-"));
+  try {
+    const kp = await loadOrCreateKeypair(dir);
+    const loneOpen = "x <!-- capforge:provenance --> y";
+    const specWithLoneOpen: SkillSpec = {
+      ...spec,
+      body: spec.body + "\n\n" + loneOpen,
+    };
+    const skillMd = canonicalSkillMd(specWithLoneOpen);
+    const sig = await signMessage(skillMd, kp.seckey);
+    const record = fakeRecord(sig, kp.pubkey);
+    record.skill = specWithLoneOpen;
+    record.origin.task_context.goal = loneOpen;
+
+    const embedded = embedProvenance(skillMd, record);
+    const split = splitProvenance(embedded);
+    assert.equal(
+      split.skillMd,
+      skillMd,
+      "the body containing the lone open marker round-trips byte-identically",
+    );
+    assert.deepEqual(
+      split.record,
+      record,
+      "the record is parsed; body text is not prepended to it",
+    );
+    assert.equal(verifyMessage(split.skillMd, sig, kp.pubkey), true);
+
+    // An unterminated open marker with no close marker anywhere is not a
+    // record at all: the text is the (unsigned) body, never half-parsed.
+    const unsigned = serializeSkill(specWithLoneOpen);
+    const none = splitProvenance(unsigned);
+    assert.equal(none.record, null);
+    assert.equal(none.skillMd, unsigned.replace(/\s+$/, ""));
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test("fix-provenance-delimiter-escaping: a task with only the open marker forges, verifies, lists and promotes", async () => {
+  const home = await mkHome();
+  const target = await mkClaudeTarget();
+  try {
+    await loadOrCreateKeypair(keysDir(home));
+    const loneOpen = "capture <!-- capforge:provenance --> the rest";
+    const loneOpenTask: TaskContext = {
+      goal: "slugify " + loneOpen,
+      available_tools: ["Bash"],
+      available_skills: [],
+      example_inputs: ["a " + loneOpen + " b", "plain"],
+      expected_assert: '[ -n "$OUTPUT" ] # ' + loneOpen,
+    };
+
+    const r = await forge(
+      loneOpenTask,
+      { provider: "auto", model: null },
+      { home, mock: true },
+    );
+    assert.equal(r.signed, true, "a task with only the open marker still signs");
+    assert.equal(r.test.pass, true);
+
+    const v = await verifySkill(r.id, home);
+    assert.equal(v.signed, true, "the just-signed skill re-reads as signed");
+    assert.equal(v.sig_valid, true, "its signature verifies VALID");
+    assert.equal(v.test_pass, true);
+
+    const list = await listForgedSkills(home);
+    const entry = list.find((s) => s.id === r.id)!;
+    assert.equal(entry.signed, true);
+    assert.equal(entry.sig_valid, true);
+
+    const text = await readFile(join(skillDir(r.id, home), "SKILL.md"), "utf8");
+    const split = splitProvenance(text);
+    assert.equal(split.record?.origin.task_context.goal, loneOpenTask.goal);
+    assert.deepEqual(
+      split.record?.origin.task_context.example_inputs,
+      loneOpenTask.example_inputs,
+    );
+
+    const p = await reviewAndPromote(r.id, { home, targetDir: target });
+    assert.equal(p.promoted, true, "a verified lone-open-marker skill promotes");
+  } finally {
+    await cleanup(home);
+    await cleanup(target);
+  }
+});
+
 // v0.9.0 fix-failed-reforge-preserves-signed-artifact: deriveSkillId hashes
 // name/body/script, so two tasks with the same goal collide on one id.
 // persistUnsigned used to rewrite SKILL.md unconditionally, truncating an
