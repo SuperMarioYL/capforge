@@ -4,7 +4,7 @@
   <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="./assets/presentation/hero-mobile-dark.svg">
   <source media="(max-width: 600px)" srcset="./assets/presentation/hero-mobile-light.svg">
   <source media="(prefers-color-scheme: dark)" srcset="./assets/presentation/hero-dark.svg">
-  <img src="./assets/presentation/hero-light.svg" width="960" alt="Hero diagram">
+  <img src="./assets/presentation/hero-light.svg" width="960" alt="主视觉图">
 </picture>
 
 # capforge
@@ -27,7 +27,7 @@ capforge 根据明确任务与示例输入生成候选 Skill，执行断言，�
   <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="./assets/presentation/architecture-mobile-dark.svg">
   <source media="(max-width: 600px)" srcset="./assets/presentation/architecture-mobile-light.svg">
   <source media="(prefers-color-scheme: dark)" srcset="./assets/presentation/architecture-dark.svg">
-  <img src="./assets/presentation/architecture-light.svg" width="960" alt="Architecture diagram">
+  <img src="./assets/presentation/architecture-light.svg" width="960" alt="架构图">
 </picture>
 
 intake 校验任务结构；synthesize 通过指定模型提供方或离线 mock 生成 Skill；测试器在临时目录运行示例断言。成功记录经过 Ed25519 签名后保存到本地库，verify 检查已有产物，promote 将通过的 Skill 复制到配置目标。
@@ -62,10 +62,10 @@ node examples/presentation-demo.mjs
   <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="./assets/presentation/process-mobile-dark.svg">
   <source media="(max-width: 600px)" srcset="./assets/presentation/process-mobile-light.svg">
   <source media="(prefers-color-scheme: dark)" srcset="./assets/presentation/process-dark.svg">
-  <img src="./assets/presentation/process-light.svg" width="960" alt="Process diagram">
+  <img src="./assets/presentation/process-light.svg" width="960" alt="流程示意图">
 </picture>
 
-The recorded slugify example passes its assertions and signature verification.
+记录中的 slugify 示例通过断言与签名校验。
 
 ```text
 {
@@ -82,7 +82,7 @@ The recorded slugify example passes its assertions and signature verification.
 }
 ```
 
-完整命令与输出保存在 [docs/demo-results.json](./docs/demo-results.json). 输入和复现代码均随仓提供。
+完整命令与输出保存在 [docs/demo-results.json](./docs/demo-results.json)。输入和复现代码均随仓提供。
 
 ![已有终端录制](./assets/demo.gif)
 
@@ -112,18 +112,18 @@ CAPFORGE_HOME 指定库、密钥和配置目录；CLAUDE_SKILLS_DIR 指定推广
   <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="./assets/presentation/integrations-mobile-dark.svg">
   <source media="(max-width: 600px)" srcset="./assets/presentation/integrations-mobile-light.svg">
   <source media="(prefers-color-scheme: dark)" srcset="./assets/presentation/integrations-dark.svg">
-  <img src="./assets/presentation/integrations-light.svg" width="960" alt="Integrations diagram">
+  <img src="./assets/presentation/integrations-light.svg" width="960" alt="集成示意图">
 </picture>
 
 以下路径已有源码实现。按任务选择输入，并把生成的结果与项目一起保存。
 
 | 路径 | 已实现职责 |
 | --- | --- |
-| task.json | Goal, tools, examples and assertion |
-| Anthropic / OpenAI | Optional configured synthesis providers |
-| SKILL.md | Local skill and provenance |
-| Ed25519 | Artifact signature verification |
-| Local UI | Review and promotion |
+| task.json | 目标、工具、示例与断言 |
+| Anthropic / OpenAI | 可选的已配置生成提供方 |
+| SKILL.md | 本地 Skill 与来源记录 |
+| Ed25519 | 产物签名校验 |
+| Local UI | 审查与推广 |
 
 ## 限制与后续方向
 
@@ -135,4 +135,4 @@ CAPFORGE_HOME 指定库、密钥和配置目录；CLAUDE_SKILLS_DIR 指定推广
 
 ## 许可与贡献
 
-许可见 [LICENSE](./LICENSE). 反馈问题时请提供最小输入、执行命令和实际输出。
+许可见 [LICENSE](./LICENSE)。反馈问题时请提供最小输入、执行命令和实际输出。
