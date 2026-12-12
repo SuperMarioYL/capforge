@@ -79,7 +79,31 @@ export interface ForgedSkillSummary {
 
 /** Append the ForgeRecord as a trailing HTML-comment block. */
 export function embedProvenance(skillMd: string, record: ForgeRecord): string {
-  return `${skillMd}\n\n${PROV_OPEN}\n${JSON.stringify(record, null, 2)}\n${PROV_CLOSE}\n`;
+  // v0.9.0 (fix-provenance-delimiter-escaping): JSON.stringify does not escape
+  // "<", so a record field containing the literal close marker (a task goal,
+  // example input, expected assert, or synthesized body) used to close the
+  // block early; the non-greedy PROV_RE then truncated the JSON and a skill
+  // that had just been signed re-read as unsigned/INVALID. `\u003c` is valid
+  // JSON and parses back to "<", so escaping "<" keeps the round-trip lossless.
+  const json = JSON.stringify(record, null, 2).replace(/</g, "\\u003c");
+  return `${skillMd}\n\n${PROV_OPEN}\n${json}\n${PROV_CLOSE}\n`;
+}
+
+/**
+ * The last complete provenance span in the text. The embedded block is
+ * always appended last, so anchoring on the last marker pair keeps a
+ * marker-shaped sequence inside the signed skill body from being mistaken for
+ * the provenance record.
+ */
+function lastProvenanceSpan(text: string): string | null {
+  const re = new RegExp(PROV_RE.source, "g");
+  let last: string | null = null;
+  let m: RegExpExecArray | null;
+  while ((m = re.exec(text)) !== null) {
+    last = m[0];
+    if (m.index === re.lastIndex) re.lastIndex += 1;
+  }
+  return last;
 }
 
 /** Split a SKILL.md into (skill text, provenance record | null). */
@@ -87,15 +111,18 @@ export function splitProvenance(text: string): {
   skillMd: string;
   record: ForgeRecord | null;
 } {
-  const m = text.match(PROV_RE);
-  if (!m) return { skillMd: text.replace(/\s+$/, ""), record: null };
-  const span = m[0];
+  const span = lastProvenanceSpan(text);
+  if (!span) return { skillMd: text.replace(/\s+$/, ""), record: null };
   const inner = span
     .replace(/^<!--\s*capforge:provenance\s*-->/, "")
     .replace(/<!--\s*\/\s*capforge:provenance\s*-->$/, "")
     .trim();
   const record = ForgeRecordSchema.parse(JSON.parse(inner)) as ForgeRecord;
-  const skillMd = text.replace(span, "").replace(/\s+$/, "");
+  const at = text.lastIndexOf(span);
+  const skillMd = (text.slice(0, at) + text.slice(at + span.length)).replace(
+    /\s+$/,
+    "",
+  );
   return { skillMd, record };
 }
 
@@ -180,7 +207,18 @@ export async function forge(
   const dir = skillDir(id, home);
 
   if (!test.pass) {
-    await persistUnsigned(home, id, skillMd, test);
+    // v0.9.0 (fix-failed-reforge-preserves-signed-artifact): ids hash only
+    // {name, body, script} and the mock derives those from the goal, so the
+    // same goal with a different failing expected_assert lands on an existing
+    // signed id. Unconditionally rewriting SKILL.md here used to truncate a
+    // signed artifact (and leave a stale forge-record.json beside it), so a
+    // saved, verifiable skill became unsigned. Preserve the signed record and
+    // persist the failed attempt beside it instead of downgrading.
+    if (await hasSignedArtifact(dir)) {
+      await persistAttemptBesideSigned(dir, skillMd, test);
+    } else {
+      await persistUnsigned(home, id, skillMd, test);
+    }
     return { id, skillMd, record: null, dir, signed: false, test };
   }
 
@@ -224,6 +262,32 @@ async function persistSigned(
   await writeFile(join(dir, "forge-record.json"), JSON.stringify(record, null, 2) + "\n", "utf8");
 }
 
+/** True when the id directory already holds a readable signed SKILL.md. */
+async function hasSignedArtifact(dir: string): Promise<boolean> {
+  try {
+    const text = await readFile(join(dir, "SKILL.md"), "utf8");
+    return splitProvenance(text).record !== null;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Save a failed re-forge attempt without touching an existing signed
+ * SKILL.md: the candidate goes to attempt-<timestamp>.md and the failed test
+ * result to the sidecar, so the signed artifact stays the only SKILL.md.
+ */
+async function persistAttemptBesideSigned(
+  dir: string,
+  skillMd: string,
+  test: TestResult,
+): Promise<void> {
+  await mkdir(dir, { recursive: true });
+  const stamp = new Date().toISOString().replace(/[:.]/g, "-");
+  await writeFile(join(dir, `attempt-${stamp}.md`), skillMd, "utf8");
+  await writeFile(join(dir, TEST_SIDECAR), JSON.stringify(test, null, 2) + "\n", "utf8");
+}
+
 async function persistUnsigned(
   home: string,
   id: string,
@@ -232,6 +296,10 @@ async function persistUnsigned(
 ): Promise<void> {
   const dir = skillDir(id, home);
   await mkdir(dir, { recursive: true });
+  // A signed record from a previous forge must not sit beside an unsigned
+  // SKILL.md: verify/promote read the SKILL.md, but the stale record made one
+  // id directory self-inconsistent.
+  await rm(join(dir, "forge-record.json"), { force: true });
   await writeFile(join(dir, "SKILL.md"), skillMd, "utf8");
   await writeFile(join(dir, TEST_SIDECAR), JSON.stringify(test, null, 2) + "\n", "utf8");
 }

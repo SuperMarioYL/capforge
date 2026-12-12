@@ -141,7 +141,13 @@ function parseForgeArgs(args: string[]): ForgeArgs {
       }
       o.provider = p;
     } else if (a === "--model") o.model = args[++i];
-    else if (!a.startsWith("-") && !o.task) o.task = a;
+    // v0.9.0 (fix-cli-unknown-flag-rejected): a "-"-prefixed token matching no
+    // recognized option used to fall through unmatched, so a typo like
+    // `--provder openai` was silently dropped and forge succeeded with the
+    // mock/default provider. Reject it at the boundary; cmdForge maps this to
+    // exit 2, matching the other usage errors.
+    else if (a.startsWith("-")) throw new Error("unknown option: " + a);
+    else if (!o.task) o.task = a;
   }
   return o;
 }
@@ -255,7 +261,18 @@ async function cmdPromote(args: string[]): Promise<number> {
     console.error("promote: invalid skill id: " + id);
     return 2;
   }
-  const force = args.includes("--force");
+  // v0.9.0 (fix-cli-unknown-flag-rejected): walk the flags instead of
+  // args.includes("--force"), so a typo (`--forc`) is a usage error rather
+  // than a silently ignored flag that promotes without forcing.
+  let force = false;
+  for (let i = 1; i < args.length; i++) {
+    const a = args[i];
+    if (a === "--force") force = true;
+    else if (a.startsWith("-")) {
+      console.error("promote: unknown option: " + a);
+      return 2;
+    }
+  }
   const r = await reviewAndPromote(id, { force });
   if (r.promoted) {
     console.log("promoted " + r.id + " → " + r.target);
@@ -290,6 +307,12 @@ async function cmdUi(args: string[]): Promise<number> {
         return 2;
       }
       port = n;
+    } else if (a.startsWith("-")) {
+      // v0.9.0 (fix-cli-unknown-flag-rejected): mirror parseForgeArgs — an
+      // unrecognized flag (`ui --prot 8080`) must be a usage error, not a
+      // silently ignored token that starts the server on the default port.
+      console.error("ui: unknown option: " + a);
+      return 2;
     }
   }
   // v0.4.0 (fix-ui-secret-leaked-in-opener-argv): startServer always

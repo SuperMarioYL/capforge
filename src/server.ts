@@ -275,8 +275,38 @@ export function createApp(opts: ServerOptions = {}) {
     if (!validSkillId(id)) {
       return c.json({ error: "invalid skill id" }, 400);
     }
-    const body = await c.req.json().catch(() => ({}));
-    const targetDir = typeof body.targetDir === "string" ? body.targetDir : undefined;
+    // v0.9.0 (fix-promote-api-rejects-invalid-body): `await c.req.json()
+    // .catch(() => ({}))` treated every parse failure as an absent body and
+    // every wrong-typed targetDir as absent, so an unparseable body,
+    // {"targetDir": 42} and {"targetDir": ""} all promoted with 200 and wrote
+    // into the live ~/.claude/skills (or a cwd-relative path). Reject an
+    // invalid body/targetDir with 400; only an ABSENT targetDir selects the
+    // default directory.
+    const raw = await c.req.text();
+    let body: Record<string, unknown> = {};
+    if (raw.trim() !== "") {
+      let parsed: unknown;
+      try {
+        parsed = JSON.parse(raw);
+      } catch {
+        return c.json({ error: "invalid JSON body" }, 400);
+      }
+      if (
+        parsed === null ||
+        typeof parsed !== "object" ||
+        Array.isArray(parsed)
+      ) {
+        return c.json({ error: "expected a JSON object" }, 400);
+      }
+      body = parsed as Record<string, unknown>;
+    }
+    let targetDir: string | undefined;
+    if ("targetDir" in body) {
+      if (typeof body.targetDir !== "string" || body.targetDir.length === 0) {
+        return c.json({ error: "targetDir must be a non-empty string" }, 400);
+      }
+      targetDir = body.targetDir;
+    }
     const force = body.force === true ? true : undefined;
     const result = await reviewAndPromote(id, { home, targetDir, force });
     return c.json(result);

@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtemp, readFile, writeFile, rm } from "node:fs/promises";
+import { mkdtemp, readdir, readFile, writeFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -59,6 +59,46 @@ test("init writes the default config when none exists", async () => {
       provider: "auto",
       model: null,
     });
+  } finally {
+    await rm(home, { recursive: true, force: true });
+  }
+});
+
+// v0.9.0 fix-config-load-fails-closed-on-unreadable-file: a malformed
+// config.json used to be silently discarded, so `capforge forge` exited 0 with
+// a mock-forged, signed skill and no diagnostic. It must now fail with the
+// config.json message and forge nothing.
+test("forge fails closed when config.json is malformed (no silent mock forge)", async () => {
+  const home = await mkdtemp(join(tmpdir(), "capforge-cli-badcfg-"));
+  try {
+    await writeFile(
+      join(home, "config.json"),
+      '{"provider":"openai","model":"gpt-4o-mini",}\n',
+      "utf8",
+    );
+    const r = await execa(
+      "node",
+      [
+        "--import",
+        "tsx",
+        "src/index.ts",
+        "forge",
+        "--task",
+        "examples/task-slugify.json",
+      ],
+      {
+        cwd: ROOT,
+        env: { ...process.env, CAPFORGE_HOME: home },
+        reject: false,
+        timeout: 30_000,
+      },
+    );
+    assert.notEqual(r.exitCode, 0, "a malformed config must not exit 0");
+    const combined = (r.stderr || "") + (r.stdout || "");
+    assert.match(combined, /config\.json/, "the diagnostic names config.json");
+    assert.match(combined, /invalid/, "the diagnostic says the config is invalid");
+    const skills = await readdir(join(home, "skills")).catch(() => []);
+    assert.equal(skills.length, 0, "no skill must be forged from an unreadable config");
   } finally {
     await rm(home, { recursive: true, force: true });
   }

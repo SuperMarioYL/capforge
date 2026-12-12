@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdir, writeFile, stat } from "node:fs/promises";
+import { mkdir, readdir, rm, stat, writeFile } from "node:fs/promises";
 import { join, relative } from "node:path";
 import { createApp, openerUrl, startServer } from "../src/server.js";
 import { forge } from "../src/forge/provenance.js";
@@ -496,5 +496,97 @@ test("POST /api/forge with an invalid provider in config.json returns a JSON 500
     assert.match(j.error, /must be 'anthropic' or 'openai'/);
   } finally {
     await cleanup(home);
+  }
+});
+
+// v0.9.0 fix-config-load-fails-closed-on-unreadable-file: loadConfig used to
+// swallow a JSON syntax error and return the default, so POST /api/forge
+// silently forged (and signed) a mock skill. The error must surface through the
+// existing JSON onError mapping and nothing may be written.
+test("POST /api/forge (fix-config-load-fails-closed): a malformed config.json returns a JSON error and forges nothing", async () => {
+  const home = await mkHome();
+  try {
+    await writeFile(
+      join(home, "config.json"),
+      '{"provider":"openai","model":"gpt-4o-mini",}\n',
+      "utf8",
+    );
+    const res = await req(home, "POST", "/api/forge", { task: slugifyTask, mock: true });
+    assert.equal(res.status, 500);
+    assert.match(res.headers.get("content-type") ?? "", /application\/json/);
+    const j: any = await res.json();
+    assert.match(j.error, /config\.json/);
+    const skills = await readdir(join(home, "skills")).catch(() => []);
+    assert.equal(skills.length, 0, "no skill may be forged from a malformed config");
+  } finally {
+    await cleanup(home);
+  }
+});
+
+// v0.9.0 fix-promote-api-rejects-invalid-body: `c.req.json().catch(() => ({}))`
+// treated every parse failure as an absent body and every wrong-typed
+// targetDir as absent, so invalid JSON / {"targetDir": 42} / {"targetDir": ""}
+// promoted with 200 into the live default directory. They must be rejected
+// with 400 before any write; only an ABSENT targetDir selects the default.
+test("POST /api/skills/:id/promote (fix-promote-api-rejects-invalid-body): rejects an invalid body/targetDir with 400 and writes nothing", async () => {
+  const home = await mkHome();
+  const def = await mkClaudeTarget();
+  const explicit = await mkClaudeTarget();
+  const prev = process.env.CLAUDE_SKILLS_DIR;
+  process.env.CLAUDE_SKILLS_DIR = def;
+  try {
+    await loadOrCreateKeypair(keysDir(home));
+    const forged = await forge(
+      slugifyTask,
+      { provider: "auto", model: null },
+      { home, mock: true },
+    );
+    const a = createApp({ home, secret: "s3cret" });
+    const post = (raw: string) =>
+      a.request(`/api/skills/${forged.id}/promote?capforge_token=s3cret`, {
+        method: "POST",
+        headers: { "content-type": "application/json", host: "127.0.0.1" },
+        body: raw,
+      });
+    const exists = (p: string) => stat(p).then(() => true).catch(() => false);
+
+    const cases: Array<[string, RegExp]> = [
+      ['{targetDir: "/tmp/ci-skills"}', /invalid JSON body/],
+      ['{"targetDir": 42}', /targetDir must be a non-empty string/],
+      ['{"targetDir": ""}', /targetDir must be a non-empty string/],
+    ];
+    for (const [raw, msg] of cases) {
+      const res = await post(raw);
+      assert.equal(res.status, 400, raw);
+      const j: any = await res.json();
+      assert.match(j.error, msg);
+    }
+    // no write under the live default or the process cwd
+    assert.equal(await exists(join(def, forged.id, "SKILL.md")), false);
+    assert.equal(
+      await exists(join(process.cwd(), forged.id, "SKILL.md")),
+      false,
+      "an empty targetDir must not install a cwd-relative skill",
+    );
+
+    // an absent targetDir still promotes to the default directory
+    const ok = await post("{}");
+    assert.equal(ok.status, 200);
+    const oj: any = await ok.json();
+    assert.equal(oj.promoted, true);
+    assert.equal(await exists(join(def, forged.id, "SKILL.md")), true);
+
+    // a valid explicit targetDir writes only there
+    await rm(join(def, forged.id), { recursive: true, force: true });
+    const ok2 = await post(JSON.stringify({ targetDir: explicit }));
+    assert.equal(ok2.status, 200);
+    assert.equal(await exists(join(explicit, forged.id, "SKILL.md")), true);
+    assert.equal(await exists(join(def, forged.id, "SKILL.md")), false);
+  } finally {
+    if (prev === undefined) delete process.env.CLAUDE_SKILLS_DIR;
+    else process.env.CLAUDE_SKILLS_DIR = prev;
+    await cleanup(home);
+    await cleanup(def);
+    await cleanup(explicit);
   }
 });

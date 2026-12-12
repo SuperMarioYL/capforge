@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtemp, readdir, rm } from "node:fs/promises";
+import { access, mkdtemp, readdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -106,5 +106,142 @@ test("ui --port <invalid> is rejected at the CLI boundary (exit 2, no server sta
     }
   } finally {
     await rm(home, { recursive: true, force: true });
+  }
+});
+
+// v0.9.0 fix-cli-unknown-flag-rejected: an unmatched "-"-prefixed token used
+// to fall through parseForgeArgs, so `--provder openai` (typo) was silently
+// dropped and forge succeeded with the mock provider. Every CLI verb must
+// reject an unknown flag with exit 2 before doing any work.
+test("forge rejects an unknown flag (exit 2, no skill forged)", async () => {
+  const home = await mkdtemp(join(tmpdir(), "capforge-cli-unknown-forge-"));
+  try {
+    const r = await execa(
+      "node",
+      [
+        "--import",
+        "tsx",
+        "src/index.ts",
+        "forge",
+        "--task",
+        "examples/task-slugify.json",
+        "--provder",
+        "openai",
+      ],
+      {
+        cwd: ROOT,
+        env: { ...process.env, CAPFORGE_HOME: home },
+        reject: false,
+        timeout: 30_000,
+      },
+    );
+    assert.equal(r.exitCode, 2, "an unknown flag is a usage error (exit 2)");
+    assert.match(
+      (r.stderr || "") + (r.stdout || ""),
+      /unknown option: --provder/,
+      "the diagnostic names the unrecognized flag",
+    );
+    const skills = await readdir(join(home, "skills")).catch(() => []);
+    assert.equal(skills.length, 0, "no skill may be forged for an unknown flag");
+  } finally {
+    await rm(home, { recursive: true, force: true });
+  }
+});
+
+test("ui rejects an unknown flag (exit 2, no server started)", async () => {
+  const home = await mkdtemp(join(tmpdir(), "capforge-cli-unknown-ui-"));
+  try {
+    const r = await execa(
+      "node",
+      ["--import", "tsx", "src/index.ts", "ui", "--prot", "8080"],
+      {
+        cwd: ROOT,
+        env: { ...process.env, CAPFORGE_HOME: home },
+        reject: false,
+        timeout: 30_000,
+      },
+    );
+    assert.equal(r.exitCode, 2, "an unknown ui flag is a usage error (exit 2)");
+    assert.match(
+      (r.stderr || "") + (r.stdout || ""),
+      /unknown option: --prot/,
+    );
+  } finally {
+    await rm(home, { recursive: true, force: true });
+  }
+});
+
+test("promote rejects an unknown flag (exit 2, no copy)", async () => {
+  const home = await mkdtemp(join(tmpdir(), "capforge-cli-unknown-promote-"));
+  const target = await mkdtemp(join(tmpdir(), "capforge-cli-unknown-target-"));
+  const id = "slugify-a-string-a3c15efc";
+  try {
+    const r = await execa(
+      "node",
+      ["--import", "tsx", "src/index.ts", "promote", id, "--forc"],
+      {
+        cwd: ROOT,
+        env: { ...process.env, CAPFORGE_HOME: home, CLAUDE_SKILLS_DIR: target },
+        reject: false,
+        timeout: 30_000,
+      },
+    );
+    assert.equal(r.exitCode, 2, "an unknown promote flag is a usage error (exit 2)");
+    assert.match(
+      (r.stderr || "") + (r.stdout || ""),
+      /unknown option: --forc/,
+    );
+    await assert.rejects(
+      () => access(join(target, id, "SKILL.md")),
+      "a rejected promote must copy nothing",
+    );
+  } finally {
+    await rm(home, { recursive: true, force: true });
+    await rm(target, { recursive: true, force: true });
+  }
+});
+
+test("promote --force still copies a signed skill", async () => {
+  const home = await mkdtemp(join(tmpdir(), "capforge-cli-force-"));
+  const target = await mkdtemp(join(tmpdir(), "capforge-cli-force-target-"));
+  try {
+    const forged = await execa(
+      "node",
+      [
+        "--import",
+        "tsx",
+        "src/index.ts",
+        "forge",
+        "--task",
+        "examples/task-slugify.json",
+        "--mock",
+      ],
+      {
+        cwd: ROOT,
+        env: { ...process.env, CAPFORGE_HOME: home, ANTHROPIC_API_KEY: "", OPENAI_API_KEY: "" },
+        reject: false,
+        timeout: 60_000,
+      },
+    );
+    assert.equal(forged.exitCode, 0, forged.stderr);
+    const m = /forged skill:\s*(\S+)/.exec(forged.stdout || "");
+    assert.ok(m, "forge prints the derived skill id");
+    const id = m![1];
+
+    const p = await execa(
+      "node",
+      ["--import", "tsx", "src/index.ts", "promote", id, "--force"],
+      {
+        cwd: ROOT,
+        env: { ...process.env, CAPFORGE_HOME: home, CLAUDE_SKILLS_DIR: target },
+        reject: false,
+        timeout: 30_000,
+      },
+    );
+    assert.equal(p.exitCode, 0, p.stderr);
+    await access(join(target, id, "SKILL.md"));
+  } finally {
+    await rm(home, { recursive: true, force: true });
+    await rm(target, { recursive: true, force: true });
   }
 });

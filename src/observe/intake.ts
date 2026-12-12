@@ -70,12 +70,29 @@ export function agentVersion(): string {
   return process.env.CLAUDE_CODE_VERSION ?? "unknown";
 }
 
+/**
+ * Load config.json.
+ *
+ * v0.9.0 (fix-config-load-fails-closed-on-unreadable-file): the old single
+ * try/catch returned DEFAULT_CONFIG for ENOENT, EACCES and a JSON syntax error
+ * alike, so a hand-edited config with a trailing comma was silently discarded
+ * and forge ran with auto/mock (or an unconfigured vendor) and exit 0. Only an
+ * absent file is "no config"; any other read or parse failure is reported so
+ * cmdForge / cmdInit / POST /api/forge surface it through their existing error
+ * mapping instead of forging.
+ */
 export async function loadConfig(home = capforgeHome()): Promise<CapforgeConfig> {
+  let raw: string;
   try {
-    const raw = await readFile(configPath(home), "utf8");
+    raw = await readFile(configPath(home), "utf8");
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code === "ENOENT") return DEFAULT_CONFIG;
+    throw new Error(`config.json is invalid: ${(e as Error).message}`);
+  }
+  try {
     return { ...DEFAULT_CONFIG, ...JSON.parse(raw) };
-  } catch {
-    return DEFAULT_CONFIG;
+  } catch (e) {
+    throw new Error(`config.json is invalid: ${(e as Error).message}`);
   }
 }
 
@@ -93,8 +110,9 @@ export async function saveConfig(
  *
  * v0.8.0 (fix-init-clobbers-existing-config): `capforge init` is an onboarding
  * command users re-run; it must not reset provider/model, which config.json is
- * the only place to set. A file that exists but is unreadable for another
- * reason is left untouched (loadConfig then falls back to the default).
+ * the only place to set. v0.9.0: a file that exists but cannot be read must
+ * fail closed (the same diagnostic loadConfig throws), not be treated as absent
+ * and overwritten or silently defaulted.
  */
 export async function ensureConfig(
   home = capforgeHome(),
@@ -106,6 +124,7 @@ export async function ensureConfig(
       await saveConfig(DEFAULT_CONFIG, home);
       return DEFAULT_CONFIG;
     }
+    throw new Error(`config.json is invalid: ${(e as Error).message}`);
   }
   return loadConfig(home);
 }
