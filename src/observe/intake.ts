@@ -27,6 +27,21 @@ export interface CapforgeConfig {
 
 const DEFAULT_CONFIG: CapforgeConfig = { provider: "auto", model: null };
 
+/**
+ * Parse JSON from any input path after normalizing the text.
+ *
+ * v0.9.0 (fix-bom-normalization-json-inputs): `readFile(...,"utf8")` and
+ * `readStdin` keep a leading U+FEFF, which `JSON.parse` rejects; only the
+ * inline-string branch was trimmed. A task or config file written with a UTF-8
+ * BOM therefore behaved differently from the identical bytes passed inline
+ * (a BOM-prefixed task file failed to parse, a BOM-prefixed config.json was
+ * silently ignored). Strip the BOM and surrounding whitespace first so file,
+ * stdin and inline inputs are equivalent.
+ */
+function parseJsonText(raw: string): unknown {
+  return JSON.parse(raw.replace(/^\uFEFF/, "").trim());
+}
+
 export function capforgeHome(): string {
   return process.env.CAPFORGE_HOME ?? join(homedir(), ".capforge");
 }
@@ -90,7 +105,10 @@ export async function loadConfig(home = capforgeHome()): Promise<CapforgeConfig>
     throw new Error(`config.json is invalid: ${(e as Error).message}`);
   }
   try {
-    return { ...DEFAULT_CONFIG, ...JSON.parse(raw) };
+    return {
+      ...DEFAULT_CONFIG,
+      ...(parseJsonText(raw) as Partial<CapforgeConfig>),
+    };
   } catch (e) {
     throw new Error(`config.json is invalid: ${(e as Error).message}`);
   }
@@ -140,7 +158,7 @@ export async function intakeTask(source: string): Promise<TaskContext> {
   } else {
     raw = await readFile(source, "utf8");
   }
-  return TaskContextSchema.parse(JSON.parse(raw));
+  return TaskContextSchema.parse(parseJsonText(raw));
 }
 
 function readStdin(): Promise<string> {

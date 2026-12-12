@@ -3,11 +3,18 @@ import assert from "node:assert/strict";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { execa } from "execa";
 import {
   ensureConfig,
+  intakeTask,
   loadConfig,
   validSkillId,
 } from "../src/observe/intake.js";
+import { slugifyTask } from "./util.js";
+
+const ROOT = fileURLToPath(new URL("../", import.meta.url));
+const BOM = "\uFEFF";
 
 // v0.5.0 fix-cli-skill-id-traversal: v0.4.0 added validSkillId at the HTTP
 // handler boundary; v0.5.0 extends it to the CLI commands (cmdVerify /
@@ -86,6 +93,89 @@ test("ensureConfig writes the default only when config.json is absent", async ()
       JSON.parse(await readFile(join(home, "config.json"), "utf8")),
       { provider: "auto", model: null },
     );
+  } finally {
+    await rm(home, { recursive: true, force: true });
+  }
+});
+
+// v0.9.0 fix-bom-normalization-json-inputs: readFile(...,"utf8") and readStdin
+// keep a leading U+FEFF, which JSON.parse rejects; intakeTask trimmed only the
+// inline branch, so a BOM-prefixed task file failed while the identical JSON
+// inline forged. The same bytes must parse on every input path.
+test("intakeTask: a BOM-prefixed task file parses like the identical inline JSON", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "capforge-bom-task-"));
+  try {
+    const json = JSON.stringify(slugifyTask);
+    const bomPath = join(dir, "task-bom.json");
+    const plainPath = join(dir, "task-plain.json");
+    await writeFile(bomPath, BOM + json, "utf8");
+    await writeFile(plainPath, json, "utf8");
+
+    assert.deepEqual(await intakeTask(bomPath), slugifyTask, "BOM file parses");
+    assert.deepEqual(await intakeTask(plainPath), slugifyTask, "plain file unchanged");
+    assert.deepEqual(await intakeTask(json), slugifyTask, "inline JSON unchanged");
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+// A BOM-prefixed config.json must yield its provider/model rather than falling
+// through to the default (or, with the v0.9.0 fail-closed loader, throwing).
+test("loadConfig/ensureConfig honor a BOM-prefixed config.json", async () => {
+  const home = await mkdtemp(join(tmpdir(), "capforge-config-bom-"));
+  try {
+    const cfg = { provider: "openai", model: "gpt-4o" };
+    const text = BOM + JSON.stringify(cfg) + "\n";
+    await writeFile(join(home, "config.json"), text, "utf8");
+
+    assert.deepEqual(await loadConfig(home), cfg);
+    assert.deepEqual(await ensureConfig(home), cfg);
+    assert.equal(
+      await readFile(join(home, "config.json"), "utf8"),
+      text,
+      "init must not rewrite a readable existing config",
+    );
+  } finally {
+    await rm(home, { recursive: true, force: true });
+  }
+});
+
+// End-to-end at the CLI boundary: the file and inline forms of the same task
+// must forge the same skill id and both exit 0; stdin (--task -) is the third
+// documented input path and must accept the BOM too.
+test("CLI forge: BOM file, inline JSON and stdin forge the same skill id", async () => {
+  const home = await mkdtemp(join(tmpdir(), "capforge-bom-cli-"));
+  try {
+    const json = JSON.stringify(slugifyTask);
+    const bomPath = join(home, "task-bom.json");
+    await writeFile(bomPath, BOM + json, "utf8");
+
+    const run = (taskArg: string, input?: string) =>
+      execa(
+        "node",
+        ["--import", "tsx", "src/index.ts", "forge", "--task", taskArg, "--mock"],
+        {
+          cwd: ROOT,
+          env: { ...process.env, CAPFORGE_HOME: home },
+          ...(input === undefined ? {} : { input }),
+          reject: false,
+          timeout: 60_000,
+        },
+      );
+    const forgedId = (stdout: string) =>
+      /forged skill: (\S+)/.exec(stdout)?.[1];
+
+    const fromFile = await run(bomPath);
+    assert.equal(fromFile.exitCode, 0, fromFile.stderr);
+    const fromInline = await run(json);
+    assert.equal(fromInline.exitCode, 0, fromInline.stderr);
+    const fromStdin = await run("-", BOM + json);
+    assert.equal(fromStdin.exitCode, 0, fromStdin.stderr);
+
+    const id = forgedId(fromFile.stdout);
+    assert.ok(id, "the file run reports a forged skill id");
+    assert.equal(forgedId(fromInline.stdout), id, "inline JSON derives the same id");
+    assert.equal(forgedId(fromStdin.stdout), id, "stdin derives the same id");
   } finally {
     await rm(home, { recursive: true, force: true });
   }
