@@ -212,7 +212,7 @@
 
       <div class="grid">
         <section class="panel" id="forge-panel">
-          <h2><img src="https://api.iconify.design/tabler:hammer.svg?color=%235E5CE6&width=20" alt="" /> Forge a new skill</h2>
+          <h2><img src="https://api.iconify.design/tabler/hammer.svg?color=%235E5CE6&width=20" alt="" /> Forge a new skill</h2>
           <label for="task">task.json — the task your agent just failed at</label>
           <textarea id="task" spellcheck="false">{
   "goal": "slugify a string",
@@ -230,7 +230,7 @@
         </section>
 
         <section class="panel">
-          <h2><img src="https://api.iconify.design/tabler:stack-2.svg?color=%235E5CE6&width=20" alt="" /> Forged skills</h2>
+          <h2><img src="https://api.iconify.design/tabler/stack-2.svg?color=%235E5CE6&width=20" alt="" /> Forged skills</h2>
           <div class="skills" id="skills"><div class="empty">loading…</div></div>
           <div class="detail" id="detail"></div>
         </section>
@@ -293,7 +293,7 @@
           ? `<button class="secondary" id="promote-btn">Promote to ~/.claude/skills/</button>`
           : `<span class="badge no">cannot promote (unsigned or tampered)</span>`;
         d.innerHTML = `
-          <h2 style="margin-top:18px"><img src="https://api.iconify.design/tabler:file-text.svg?color=%235E5CE6&width=20" alt="" /> ${escapeHtml(id)}</h2>
+          <h2 style="margin-top:18px"><img src="https://api.iconify.design/tabler/file-text.svg?color=%235E5CE6&width=20" alt="" /> ${escapeHtml(id)}</h2>
           <div class="row">${badge(j.test_pass, "test")} ${j.signed ? badge(j.sig_valid, "sig") : '<span class="badge">unsigned</span>'} ${promote}</div>
           <label style="margin-top:12px">SKILL.md</label>
           <pre>${escapeHtml(j.skillMd)}</pre>

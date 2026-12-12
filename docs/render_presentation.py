@@ -71,14 +71,14 @@ def render(repo):
                 else ""
             )
 
-        def card(x, y, w, title, detail, h=122):
+        def card(x, y, w, title, detail, h=122, detail_size=17):
             return (
                 (
                     f'<rect x="{x}" y="{y}" width="{w}" height="{h}" rx="12" fill="'
                     f'''{p["panel"]}" stroke="{p["line"]}"/>'''
                 )
                 + para(x + 18, y + 31, title, w - 36, 21, "ink", 2)
-                + para(x + 18, y + 83, detail, w - 36, 17, "muted", 2)
+                + para(x + 18, y + 83, detail, w - 36, detail_size, "muted", 2)
             )
 
         def particles(cx, cy, rx, ry, count=360):
@@ -308,7 +308,8 @@ def render(repo):
                         f"{(390 if side == 0 else 662)}V{(337 if side == 0 else y + 55)}H"
                         f"{(432 if side == 0 else 724)}"
                     )
-                    b += card(x, y, 236, item["title"], item["detail"], 112)
+                    # Narrow side cards: 16 px keeps the detail on two lines, untruncated.
+                    b += card(x, y, 236, item["title"], item["detail"], 112, 16)
             save(
                 "integrations",
                 w,
